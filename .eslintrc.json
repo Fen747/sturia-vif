@@ -1,0 +1,20 @@
+{
+  "env": {
+    "browser": false,
+    "es2021": true,
+    "mocha": true,
+    "node": true
+  },
+  "extends": [
+    "plugin:@shopify/typescript",
+    "plugin:@shopify/esnext",
+    "plugin:@shopify/node",
+    "plugin:@shopify/prettier"
+  ],
+  "rules": {
+    "@typescript-eslint/ban-ts-comment": "off",
+    "@typescript-eslint/naming-convention": "off",
+    "@typescript-eslint/consistent-indexed-object-style": "off",
+    "id-length": "off"
+  }
+}
