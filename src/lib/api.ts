@@ -105,11 +105,11 @@ export async function runBulkQuery(query: string, outputPath: string) {
     bulkOperationRunQuery.bulkOperation
   );
 
-  if (!bulkOperation.url) {
-    throw new Error("Bulk operation has no url");
+  if (bulkOperation.url) {
+    await fetchStreamToFile(bulkOperation.url, outputPath);
   }
 
-  await fetchStreamToFile(bulkOperation.url, outputPath);
+  return bulkOperation;
 }
 
 export async function runBulkMutation<T = Record<string, any>>(
@@ -244,7 +244,6 @@ export async function batchMutation<
 
   let responses = {} as Batched<T>;
 
-  console.log(values);
   for (var i = 0; i < values.length; i += batchSize) {
     mutationDef.name = {
       kind: Kind.NAME,
@@ -254,7 +253,6 @@ export async function batchMutation<
     mutationDef.selectionSet.selections = [];
 
     const chunk = values.slice(i, i + batchSize);
-    console.log(chunk);
 
     const variables: Record<string, any> = {};
     chunk.forEach((variable, j) => {
@@ -313,6 +311,8 @@ const BULK_OPERATION_FRAGMENT = /* GraphQL */ `
     status
     errorCode
     url
+    objectCount
+    rootObjectCount
   }
 `;
 

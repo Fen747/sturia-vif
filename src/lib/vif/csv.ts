@@ -140,9 +140,21 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
 
   const lineRows = Array.from(order.lineItems.values()).reduce<Array<LineRow>>(
     (acc, line) => {
+      let netPrice = Number(line.originalTotalSet.shopMoney.amount);
+
+      if (!Number.isNaN(line.totalDiscountSet.shopMoney.amount)) {
+        netPrice -= Number(line.totalDiscountSet.shopMoney.amount);
+      }
+
+      line.discountAllocations.forEach(({ allocatedAmountSet }) => {
+        if (!Number.isNaN(allocatedAmountSet.shopMoney.amount)) {
+          netPrice -= Number(allocatedAmountSet.shopMoney.amount);
+        }
+      });
+
       acc.push({
-        netPrice: line.discountedUnitPriceSet.shopMoney.amount,
-        quantity: line.quantity,
+        netPrice: Math.round(netPrice * 1000),
+        quantity: Number(line.quantity),
         sku: line.sku ?? "",
         comment: line.name,
       });
@@ -212,7 +224,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
         {
           title: "PRIX NET",
           description: "Le prix net HT multiplié par 1000",
-          value: (row) => (Number(row.netPrice) * 1000).toString(),
+          value: (row) => row.netPrice.toString(),
         },
         {
           title: "COMMENTAIRE ARTICLE/KIT",
@@ -224,7 +236,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
           title: "TEMOIN GRATUIT",
           description:
             "Témoin de Gratuité. Lettre O pour Oui gratuit. Lettre N pour Non payant (Obligatoire)",
-          value: (row) => (Number(row.netPrice) === 0 ? "O" : "N"),
+          value: (row) => (row.netPrice === 0 ? "O" : "N"),
         },
       ],
       rows: lineRows,

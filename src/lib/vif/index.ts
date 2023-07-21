@@ -4,7 +4,7 @@ import { stringifyCsvMatrix } from "../csv";
 import { formatDateTime } from "../../utils";
 import { BulkOrder, VifBulkNodes } from "../type";
 import { createInterface } from "node:readline/promises";
-import { createReadStream, createWriteStream } from "node:fs";
+import { PathLike, createReadStream, createWriteStream } from "node:fs";
 import { once } from "node:events";
 import { unlink } from "node:fs/promises";
 import {
@@ -164,8 +164,23 @@ export async function updateExportedOrders(
   // );
 }
 
-export async function cleanup(path: string) {
-  await Promise.all([unlink(path), unlink(ORDER_PATH), unlink(UPDATE_PATH)]);
+async function unlinkIfExist(path: PathLike) {
+  try {
+    await unlink(path);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return;
+    }
+
+    throw error;
+  }
+}
+
+export async function cleanup(path?: string) {
+  const promises = [unlinkIfExist(ORDER_PATH), unlinkIfExist(UPDATE_PATH)];
+
+  if (path) promises.push(unlinkIfExist(path));
+  await Promise.all(promises);
 }
 
 export const UPDATE_ORDER = /* GraphQL */ `
@@ -239,9 +254,21 @@ export const GET_ORDERS = /* GraphQL */ `
                   }
                 }
                 quantity
-                discountedUnitPriceSet {
+                originalTotalSet { 
                   shopMoney {
                     amount
+                  }
+                }
+                totalDiscountSet {
+                  shopMoney {
+                    amount
+                  }
+                }
+                discountAllocations {
+                  allocatedAmountSet {
+                    shopMoney {
+                      amount
+                    }
                   }
                 }
                 name
