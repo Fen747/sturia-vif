@@ -29,26 +29,26 @@ export const vifExport: HttpFunction = async function vifExport(req, res) {
   }
 
   console.log(`Loaded ${rootObjectCount} orders. Generating CSV export...`);
-  const { path, orders } = await generateVifImportFile();
+  const { path, orderIds } = await generateVifImportFile();
   console.log(
-    `Exported ${orders.length} orders at "${path.replace(/(\s)/g, `\\\$1`)}".`
+    `Exported ${rootObjectCount} orders at "${path.replace(/(\s)/g, `\\\$1`)}".`
   );
 
-  // await Promise.all([
-  //   (async () => {
-  //     console.log("Applying tag to exported orders...");
+  await Promise.all([
+    (async () => {
+      console.log("Applying tag to exported orders...");
 
-  //     const timeLabel = "Successfuly Applied tag to exported orders in";
-  //     console.time(timeLabel);
-  //     await updateExportedOrders(orders);
-  //     console.timeEnd(timeLabel);
-  //   })(),
-  //   (async () => {
-  //     console.log("Send export file to VIF FTP server...");
-  //     await sendVifImportFile(path);
-  //     console.log("Sucessfuly sent export file to VIF FTP server.");
-  //   })(),
-  // ]).finally(() => cleanup(path));
+      const timeLabel = "Successfuly Applied tag to exported orders in";
+      console.time(timeLabel);
+      await updateExportedOrders(orderIds);
+      console.timeEnd(timeLabel);
+    })(),
+    (async () => {
+      console.log("Send export file to VIF FTP server...");
+      await sendVifImportFile(path);
+      console.log("Sucessfuly sent export file to VIF FTP server.");
+    })(),
+  ]).finally(() => cleanup(path));
 
-  return res.status(200).json({ success: true, count: orders.length });
+  return res.status(200).json({ success: true, count: rootObjectCount });
 };

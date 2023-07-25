@@ -175,6 +175,22 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
     []
   );
 
+  if (order.shippingLine) {
+    let fees = order.shippingLine.originalPriceSet.shopMoney.amount;
+    if (order.shippingLine.discountedPriceSet.shopMoney.amount) {
+      fees -= order.shippingLine.discountedPriceSet.shopMoney.amount;
+    }
+
+    if (fees > 0) {
+      lineRows.push({
+        netPrice: fees,
+        quantity: 1,
+        comment: "",
+        sku: "FDPSTURIA - FRAIS DE PORT STURIA",
+      });
+    }
+  }
+
   matrix.push(
     ...generateMatrix({
       columns: [

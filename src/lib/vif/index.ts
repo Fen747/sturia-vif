@@ -28,7 +28,7 @@ export function loaderVifOrder() {
  */
 export async function generateVifImportFile(): Promise<{
   path: string;
-  orders: { id: string; tags: string[] }[];
+  orderIds: string[];
 }> {
   const rl = createInterface({
     input: createReadStream(ORDER_PATH),
@@ -40,7 +40,9 @@ export async function generateVifImportFile(): Promise<{
   )}.csv`;
   const csv = createWriteStream(csvPath);
 
-  const orders: { id: string; tags: string[] }[] = [];
+  // Keep track of all order ids to update them in batch later
+  const orderIds: string[] = [];
+
   let currentOrder: BulkOrder | undefined = undefined;
 
   const flushCurrentOrder = () => {
@@ -52,10 +54,7 @@ export async function generateVifImportFile(): Promise<{
 
       csv.write(str);
 
-      orders.push({
-        id: currentOrder.id,
-        tags: currentOrder.tags,
-      });
+      orderIds.push(currentOrder.id);
       currentOrder = undefined;
     }
   };
@@ -116,7 +115,7 @@ export async function generateVifImportFile(): Promise<{
   csv.end();
   await once(csv, "finish");
 
-  return { path: csvPath, orders };
+  return { path: csvPath, orderIds };
 }
 
 // TODO: Send to the ftp server
@@ -140,13 +139,11 @@ export async function sendVifImportFile(path: string) {
 }
 
 // TODO: Add "VIF" label to all the orders
-export async function updateExportedOrders(
-  orders: { id: string; tags: string[] }[]
-): Promise<void> {
-  const bulkVariables: UpdateUnexportedOrderMutationVariables[] = orders.map(
-    (order) => {
+export async function updateExportedOrders(orderIds: string[]): Promise<void> {
+  const bulkVariables: UpdateUnexportedOrderMutationVariables[] = orderIds.map(
+    (id) => {
       return {
-        id: order.id,
+        id,
         tags: [TAG],
       };
     }
@@ -273,6 +270,18 @@ export const GET_ORDERS = /* GraphQL */ `
                 }
                 name
                 sku
+              }
+            }
+          }
+          shippingLine {
+            originalPriceSet { 
+              shopMoney {
+                amount
+              }
+            }
+            discountedPriceSet { 
+              shopMoney {
+                amount
               }
             }
           }
