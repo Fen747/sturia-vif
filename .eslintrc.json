@@ -1,20 +1,46 @@
 {
-  "env": {
-    "browser": false,
-    "es2021": true,
-    "mocha": true,
-    "node": true
-  },
-  "extends": [
-    "plugin:@shopify/typescript",
-    "plugin:@shopify/esnext",
-    "plugin:@shopify/node",
-    "plugin:@shopify/prettier"
-  ],
-  "rules": {
-    "@typescript-eslint/ban-ts-comment": "off",
-    "@typescript-eslint/naming-convention": "off",
-    "@typescript-eslint/consistent-indexed-object-style": "off",
-    "id-length": "off"
-  }
+    "env": {
+        "browser": false,
+        "es2021": true,
+        "mocha": true,
+        "node": true
+    },
+    "extends": [
+        // "plugin:@shopify/typescript",
+        // "plugin:@shopify/esnext",
+        // "plugin:@shopify/node",
+        // "plugin:@shopify/prettier",
+        "eslint:recommended",
+        "plugin:@typescript-eslint/recommended",
+        "plugin:import/recommended",
+        "plugin:import/typescript"
+    ],
+    "parser": "@typescript-eslint/parser",
+    "plugins": ["@typescript-eslint"],
+    "root": true,
+    "settings": {
+        "import/parsers": {
+            "@typescript-eslint/parser": [".ts", ".tsx"]
+        },
+        "import/resolver": {
+            "typescript": true,
+            "node": true
+        }
+    },
+    "rules": {
+        "@typescript-eslint/ban-ts-comment": "off",
+        "@typescript-eslint/naming-convention": "off",
+        "@typescript-eslint/consistent-indexed-object-style": "off",
+        "id-length": "off",
+        "import/extensions": [
+            "error",
+            "always",
+            {
+                "js": "always",
+                "ts": "never",
+                "jsx": "never",
+                "tsx": "never"
+            }
+        ]
+    }
 }

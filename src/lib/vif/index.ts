@@ -1,292 +1,257 @@
-import { batchMutation, runBulkMutation, runBulkQuery } from "../api";
-import { generateOrderVifCsvMatrix } from "./csv";
-import { stringifyCsvMatrix } from "../csv";
-import { formatDateTime } from "../../utils";
-import { BulkOrder, VifBulkNodes } from "../type";
-import { createInterface } from "node:readline/promises";
-import { PathLike, createReadStream, createWriteStream } from "node:fs";
-import { once } from "node:events";
-import { unlink } from "node:fs/promises";
-import {
-  UpdateUnexportedOrderMutation,
-  UpdateUnexportedOrderMutationVariables,
-} from "../../generated/graphql";
-import { Client } from "basic-ftp";
-import { basename, join } from "node:path";
+import { createInterface } from 'node:readline/promises'
+import { PathLike, createReadStream } from 'node:fs'
+import { unlink } from 'node:fs/promises'
+import { join } from 'node:path'
 
-const TAG = "VIF";
-const ORDER_PATH = "/tmp/orders.jsonl";
-const UPDATE_PATH = "/tmp/result.jsonl";
+import Client from 'ssh2-sftp-client'
+import { batchMutation, runBulkQuery } from '@iwci/shopify-tools'
+
+import {
+    InventoryAdjustQuantitiesMutation,
+    InventoryAdjustQuantitiesMutationVariables,
+    InventoryChangeInput,
+    UpdateUnexportedOrderMutation,
+    UpdateUnexportedOrderMutationVariables,
+} from '../../generated/graphql.js'
+import { BulkOrder, BulkOrderLineItem, VifBulkNodes } from '../type.js'
+import { formatDateTime } from '../../utils/index.js'
+import { stringifyCsvMatrix } from '../csv.js'
+import { client } from '../client.js'
+
+import { generateOrderVifCsvMatrix } from './csv.js'
+import { GET_ORDERS } from '../graphql/queries.js'
+import { DEST_PATH, ORDER_PATH, TAG, UPDATE_PATH } from '../constants/constants.js'
+import { UPDATE_ORDER, UPDATE_STOCK } from '../graphql/mutations.js'
 
 export function loaderVifOrder() {
-  return runBulkQuery(GET_ORDERS, ORDER_PATH);
+    return runBulkQuery(client, GET_ORDERS, ORDER_PATH)
+}
+
+export async function* parseOrders() {
+    const rl = createInterface({
+        input: createReadStream(ORDER_PATH),
+        crlfDelay: Infinity,
+    })
+
+    // Keep track of all order ids to update them in batch later
+
+    let currentOrder: BulkOrder | undefined
+
+    function* flushCurrentOrder() {
+        if (currentOrder) {
+            yield currentOrder
+            currentOrder = undefined
+        }
+    }
+
+    for await (const line of rl) {
+        const data: VifBulkNodes = JSON.parse(line)
+
+        // If we cross an order. It mean the current `currentOrder` variable is finished building.
+        // So before defining the new `currentOrder` with the current the line.
+        // We process the matrix of the previous `currentOrder ` and we add it to the global csv matrix.
+        if (data.__typename === 'Order') {
+            yield* flushCurrentOrder()
+
+            currentOrder = { ...data, lineItems: new Map() }
+            continue
+        }
+
+        if (!currentOrder) {
+            continue
+        }
+
+        // Add the line to the current order
+        if (data.__typename === 'LineItem') {
+            if (currentOrder.id !== data.__parentId) {
+                console.warn(`Current line '${data.id}' parent does not match the current order '${currentOrder.id}'`)
+                continue
+            }
+
+            if (data.variant?.additions && data.variant?.replacements) {
+                console.warn(`Variant ${data.variant} has both additions and replacements`)
+            }
+
+            const lineData: BulkOrderLineItem = { ...data }
+
+            if (data.variant?.additions) {
+                lineData.additionalLines = new Map()
+            }
+            if (data.variant?.replacements) {
+                lineData.replacementLines = new Map()
+            }
+
+            currentOrder.lineItems.set(data.id, lineData)
+            continue
+        }
+
+        // Add the product variant to the current order corresponding line item
+        if (data.__typename === 'ProductVariant') {
+            if (!currentOrder.lineItems.has(data.__parentId)) {
+                console.warn(
+                    `Current order '${currentOrder.id}' does not have line '${data.__parentId}'. So product variant '${data.id}' cannot be added to line.`
+                )
+                continue
+            }
+
+            if (currentOrder.lineItems.has(data.__parentId)) {
+                const lineItem = currentOrder.lineItems.get(data.__parentId)
+
+                if (lineItem?.additionalLines) {
+                    lineItem.additionalLines.set(data.id, data)
+                }
+                if (lineItem?.replacementLines) {
+                    lineItem.replacementLines.set(data.id, data)
+                }
+            }
+
+            continue
+        }
+
+        console.warn('Unknown line data type')
+    }
+
+    yield* flushCurrentOrder()
 }
 
 /**
  *
  * @returns The path of the import file
  */
-export async function generateVifImportFile(): Promise<{
-  path: string;
-  orderIds: string[];
-}> {
-  const rl = createInterface({
-    input: createReadStream(ORDER_PATH),
-    crlfDelay: Infinity,
-  });
+export async function generateVifImportFile() {
+    const client = new Client()
 
-  const csvPath = `/tmp/Export des commandes du ${formatDateTime(
-    new Date()
-  )}.csv`;
-  const csv = createWriteStream(csvPath);
+    await client.connect({
+        host: process.env.FTP_HOST,
+        username: process.env.FTP_USER,
+        password: process.env.FTP_PASSWORD,
+        port: process.env.FTP_PORT ? Number(process.env.FTP_PORT) : undefined,
+    })
 
-  // Keep track of all order ids to update them in batch later
-  const orderIds: string[] = [];
+    // Keep track of all order ids to update them in batch later
+    const orders = new Map<string, { inventory?: Map<string, number> }>()
 
-  let currentOrder: BulkOrder | undefined = undefined;
+    await client.mkdir(DEST_PATH, true)
+    const stream = client.createWriteStream(
+        join(DEST_PATH, `Export des commandes du ${formatDateTime(new Date())}.csv`)
+    )
+    stream.on('error', console.error)
 
-  const flushCurrentOrder = () => {
-    if (currentOrder) {
-      const matrix = generateOrderVifCsvMatrix(currentOrder);
-      const str = stringifyCsvMatrix(matrix, {
-        columnSeparator: "|",
-      });
+    const orderItterator = parseOrders()
+    for await (const order of orderItterator) {
+        const matrix = generateOrderVifCsvMatrix(order)
+        const str = stringifyCsvMatrix(matrix, {
+            columnSeparator: '|',
+        })
 
-      csv.write(str);
+        const inventory = new Map<string, number>()
+        for (const [, lineItem] of order.lineItems) {
+            const lines = lineItem.replacementLines ?? lineItem.additionalLines
+            if (lines) {
+                for (const [, line] of lines) {
+                    if (line.inventoryItem.tracked) {
+                        const actualQuantity = inventory.get(line.inventoryItem.id) ?? 0
+                        inventory.set(line.inventoryItem.id, actualQuantity + lineItem.quantity)
+                    }
+                }
+            }
+        }
+        orders.set(order.id, { inventory: inventory.size > 0 ? inventory : undefined })
 
-      orderIds.push(currentOrder.id);
-      currentOrder = undefined;
-    }
-  };
-
-  for await (const line of rl) {
-    const data: VifBulkNodes = JSON.parse(line);
-
-    // If we cross an order. It mean the current `currentOrder` variable is finished building.
-    // So before defining the new `currentOrder` with the current the line.
-    // We process the matrix of the previous `currentOrder ` and we add it to the global csv matrix.
-    if (data.__typename === "Order") {
-      flushCurrentOrder();
-
-      currentOrder = { ...data, lineItems: new Map() };
-      continue;
-    }
-
-    if (!currentOrder) {
-      continue;
-    }
-
-    // Add the line to the current order
-    if (data.__typename === "LineItem") {
-      if (currentOrder.id !== data.__parentId) {
-        console.warn(
-          `Current line '${data.id}' parent does not match the current order '${currentOrder.id}'`
-        );
-        continue;
-      }
-
-      currentOrder.lineItems.set(data.id, {
-        ...data,
-        additionalLines: new Map(),
-      });
-      continue;
+        await new Promise<void>((resolve, reject) =>
+            stream.write(str, (err) => {
+                if (err instanceof Error) {
+                    reject(err)
+                } else {
+                    resolve()
+                }
+            })
+        )
     }
 
-    // Add the product variant to the current order corresponding line item
-    if (data.__typename === "ProductVariant") {
-      if (!currentOrder.lineItems.has(data.__parentId)) {
-        console.warn(
-          `Current order '${currentOrder.id}' does not have line '${data.__parentId}'. So product variant '${data.id}' cannot be added to line.`
-        );
-        continue;
-      }
+    stream.end()
 
-      currentOrder.lineItems
-        .get(data.__parentId)
-        ?.additionalLines.set(data.id, data);
-      continue;
-    }
-
-    console.warn("Unknown line data type");
-  }
-
-  flushCurrentOrder();
-
-  csv.end();
-  await once(csv, "finish");
-
-  return { path: csvPath, orderIds };
+    return orders
 }
 
-// TODO: Send to the ftp server
-export async function sendVifImportFile(path: string) {
-  const client = new Client();
+export async function updateStock(
+    orders: Map<
+        string,
+        {
+            inventory?: Map<string, number> | undefined
+        }
+    >
+) {
+    const variables: InventoryAdjustQuantitiesMutationVariables[] = []
 
-  await client.access({
-    host: process.env.FTP_HOST,
-    user: process.env.FTP_USER,
-    password: process.env.FTP_PASSWORD,
-    port: process.env.FTP_PORT ? Number(process.env.FTP_PORT) : undefined,
-    secure: true,
-  });
+    for (const [orderId, { inventory }] of orders) {
+        const changes: InventoryChangeInput[] = []
+        if (inventory) {
+            for (const [inventoryItemId, delta] of inventory) {
+                changes.push({
+                    delta: -delta,
+                    inventoryItemId,
+                    locationId: process.env.DEFAULT_LOCATION_ID!,
+                })
+            }
+        }
 
-  await client.uploadFrom(
-    path,
-    join(process.env.DEST_PATH ?? "/tmp", basename(path))
-  );
+        if (changes.length > 0) {
+            variables.push({
+                input: {
+                    referenceDocumentUri: orderId,
+                    name: 'available',
+                    reason: 'reservation_created',
+                    changes,
+                },
+            })
+        }
+    }
 
-  client.close();
+    if (variables.length === 0) return
+
+    return await batchMutation<InventoryAdjustQuantitiesMutation, InventoryAdjustQuantitiesMutationVariables>(
+        client,
+        UPDATE_STOCK,
+        variables,
+        {}
+    )
 }
 
 // TODO: Add "VIF" label to all the orders
-export async function updateExportedOrders(orderIds: string[]): Promise<void> {
-  const bulkVariables: UpdateUnexportedOrderMutationVariables[] = orderIds.map(
-    (id) => {
-      return {
-        id,
-        tags: [TAG],
-      };
-    }
-  );
+export async function updateExportedOrders(orderIds: string[]) {
+    const bulkVariables: UpdateUnexportedOrderMutationVariables[] = orderIds.map((id) => {
+        return {
+            id,
+            tags: [TAG],
+        }
+    })
 
-  await batchMutation<
-    UpdateUnexportedOrderMutation,
-    UpdateUnexportedOrderMutationVariables
-  >(UPDATE_ORDER, bulkVariables);
-
-  // await runBulkMutation<UpdateUnexportedOrderMutationVariables>(
-  //   UPDATE_ORDER,
-  //   bulkVariables,
-  //   UPDATE_PATH
-  // );
+    return await batchMutation<UpdateUnexportedOrderMutation, UpdateUnexportedOrderMutationVariables>(
+        client,
+        UPDATE_ORDER,
+        bulkVariables,
+        {}
+    )
 }
 
 async function unlinkIfExist(path: PathLike) {
-  try {
-    await unlink(path);
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return;
-    }
+    try {
+        await unlink(path)
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+            return
+        }
 
-    throw error;
-  }
+        throw error
+    }
 }
 
 export async function cleanup(path?: string) {
-  const promises = [unlinkIfExist(ORDER_PATH), unlinkIfExist(UPDATE_PATH)];
+    const promises = [unlinkIfExist(ORDER_PATH), unlinkIfExist(UPDATE_PATH)]
 
-  if (path) promises.push(unlinkIfExist(path));
-  await Promise.all(promises);
+    if (path) {
+        promises.push(unlinkIfExist(path))
+    }
+    await Promise.all(promises)
 }
-
-export const UPDATE_ORDER = /* GraphQL */ `
-  mutation UpdateUnexportedOrder($id: ID!, $tags: [String!]!) {
-    test: tagsAdd(id: $id, tags: $tags) {
-      userErrors {
-        message
-        field
-      }
-    }
-  }
-`;
-
-export const GET_ORDERS = /* GraphQL */ `
-  query GetUnexportedOrder {
-    orders(query: "tag_not:${TAG}") {
-      edges {
-        node {
-          __typename
-          id
-          tags
-          name
-          createdAt
-          customAttributes {
-            key
-            value
-          }
-          phone
-          email
-          customer {
-            phone
-            email
-          }
-          billingAddress {
-            name
-            address1
-            address2
-            zip
-            city
-          }
-          shippingAddress {
-            name
-            address1
-            address2
-            zip
-            city
-          }
-          lineItems {
-            edges {
-              node {
-                __typename
-                id
-                variant {
-                  metafield(
-                    namespace: "storefront"
-                    key: "contenu_du_coffret"
-                  ) {
-                    references {
-                      edges {
-                        node {
-                          __typename
-                          ... on ProductVariant {
-                            id
-                            displayName
-                            sku
-                            barcode
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-                quantity
-                originalTotalSet { 
-                  shopMoney {
-                    amount
-                  }
-                }
-                totalDiscountSet {
-                  shopMoney {
-                    amount
-                  }
-                }
-                discountAllocations {
-                  allocatedAmountSet {
-                    shopMoney {
-                      amount
-                    }
-                  }
-                }
-                name
-                sku
-              }
-            }
-          }
-          shippingLine {
-            originalPriceSet { 
-              shopMoney {
-                amount
-              }
-            }
-            discountedPriceSet { 
-              shopMoney {
-                amount
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-`;

@@ -1,3 +1,3 @@
 export function pad(num: number) {
-  return (num < 10 ? "0" : "") + num;
+  return (num < 10 ? '0' : '') + num;
 }

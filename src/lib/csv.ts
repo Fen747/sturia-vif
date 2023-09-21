@@ -21,9 +21,9 @@ export interface CsvOptions<ColumnData = unknown>
 }
 
 export function generateCsv<ColumnData = unknown>(
-  options: CsvOptions<ColumnData>
+  options: CsvOptions<ColumnData>,
 ) {
-  const { columns, showHeader = true } = options;
+  const {columns, showHeader = true} = options;
 
   const matrix = generateMatrix(options);
 
@@ -42,9 +42,9 @@ export interface MatrixOptions<ColumnData = unknown> {
 }
 
 export function generateMatrix<ColumnData = unknown>(
-  options: MatrixOptions<ColumnData>
+  options: MatrixOptions<ColumnData>,
 ) {
-  const { columns, rows } = options;
+  const {columns, rows} = options;
 
   return rows.map((row, i) => generateRow(columns, row, i));
 }
@@ -52,28 +52,33 @@ export function generateMatrix<ColumnData = unknown>(
 export function generateRow<ColumnData = unknown>(
   columns: ColumnConfiguration<ColumnData>[],
   row: ColumnData,
-  index: number = 0
+  index = 0,
 ) {
   return columns.map((column, colIndex) => {
-    if (!column.value) return "";
-
-    if (typeof column.value === "function") {
-      return column.value(row, index, colIndex) ?? "";
+    if (!column.value) {
+      return '';
     }
 
-    return column.value ?? "";
+    if (typeof column.value === 'function') {
+      return column.value(row, index, colIndex) ?? '';
+    }
+
+    return column.value ?? '';
   });
 }
 
 export interface CsvMatrixOptions {
+
   /**
    * @default ;
    */
   columnSeparator?: string;
+
   /**
    * @default \r\n
    */
   lineSeparator?: string;
+
   /**
    * @default true
    */
@@ -82,11 +87,11 @@ export interface CsvMatrixOptions {
 
 export function stringifyCsvMatrix(
   matrix: string[][],
-  options: CsvMatrixOptions = {}
+  options: CsvMatrixOptions = {},
 ) {
   const {
-    columnSeparator = ";",
-    lineSeparator = "\r\n",
+    columnSeparator = ';',
+    lineSeparator = '\r\n',
     fileEndNewLine = true,
   } = options;
 

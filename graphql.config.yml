@@ -1,0 +1,2 @@
+schema: 'https://shopify.dev/admin-graphql-direct-proxy/2023-04'
+documents: './src/**/*.{graphql,js,ts,jsx,tsx}'
