@@ -128,6 +128,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
 
     const lineRows = Array.from(order.lineItems.values()).reduce<LineRow[]>((acc, line) => {
         let netDiscount = 0
+        const quantity = Number(line.quantity)
 
         if (!Number.isNaN(line.totalDiscountSet.shopMoney.amount)) {
             netDiscount += Math.round(Number(line.totalDiscountSet.shopMoney.amount) * 1000)
@@ -140,28 +141,37 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
         })
 
         let netPrice = Math.round(Number(line.originalTotalSet.shopMoney.amount) * 1000)
+
+        line.taxLines.forEach((taxLine) => {
+            const taxAmount = Number(taxLine.priceSet.shopMoney.amount) * 1000
+
+            netPrice -= taxAmount
+        })
+
         if (line.replacementLines && line.replacementLines.size > 0) {
             Array.from(line.replacementLines.values()).forEach((replacementLine) => {
                 let lineNetPrice = Math.round(Number(replacementLine.price) * 1000)
 
                 // If a discount is still available. Remove all you can from the current price.
+                let appliedDiscount = 0
                 if (netDiscount > 0) {
                     if (netDiscount > lineNetPrice) {
-                        lineNetPrice = 0
-                        netDiscount -= lineNetPrice
+                        appliedDiscount = lineNetPrice
                     } else {
-                        lineNetPrice = lineNetPrice - netDiscount
-                        netDiscount -= 0
+                        appliedDiscount = netDiscount
                     }
                 }
+                lineNetPrice -= appliedDiscount
+                netDiscount -= appliedDiscount
 
                 // Remove to the total line net price the subline netprice
                 netPrice -= lineNetPrice
 
                 acc.push({
-                    netPrice: lineNetPrice,
-                    quantity: line.quantity,
-                    comment: replacementLine.displayName,
+                    netPrice: lineNetPrice / quantity,
+                    quantity,
+                    comment:
+                        replacementLine.displayName + (appliedDiscount > 0 ? ` (${appliedDiscount} discount)` : ''),
                     sku: replacementLine.sku ?? '',
                 })
             })
@@ -173,10 +183,10 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
             }
         } else {
             acc.push({
-                netPrice: netPrice - netDiscount,
-                quantity: Number(line.quantity),
+                netPrice: (netPrice - netDiscount) / quantity,
+                quantity,
                 sku: line.sku ?? '',
-                comment: line.name,
+                comment: line.name + (netDiscount > 0 ? ` (${netDiscount} discount)` : ''),
             })
 
             if (line.additionalLines && line.additionalLines.size > 0) {
@@ -195,10 +205,11 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
     }, [])
 
     if (order.shippingLine) {
-        let fees = order.shippingLine.originalPriceSet.shopMoney.amount
-        if (order.shippingLine.discountedPriceSet.shopMoney.amount) {
-            fees -= order.shippingLine.discountedPriceSet.shopMoney.amount
-        }
+        let fees = Math.round(Number(order.shippingLine.originalPriceSet.shopMoney.amount) * 1000)
+
+        order.shippingLine.discountAllocations.forEach((allocation) => {
+            fees -= Math.round(Number(allocation.allocatedAmountSet.shopMoney.amount) * 1000)
+        })
 
         if (fees > 0) {
             lineRows.push({

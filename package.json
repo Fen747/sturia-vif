@@ -19,7 +19,7 @@
         "prestart": "yarn build",
         "gcp-build": "yarn build",
         "deploy": "gcloud functions deploy $npm_package_config_function_name --runtime=$npm_package_config_runtime --region=$npm_package_config_region --trigger-http --project=$npm_package_config_gcp_project --env-vars-file .env.yaml",
-        "generate": "yaml2json .env.yaml >.env.json && env-cmd -r ./.env.json gql-gen --config codegen.ts"
+        "generate": "gql-gen --config codegen.ts"
     },
     "keywords": [
         "cloud",

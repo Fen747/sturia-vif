@@ -48,11 +48,6 @@ export const GET_ORDERS = /* GraphQL */ `
                     amount
                 }
             }
-            discountedPriceSet {
-                shopMoney {
-                    amount
-                }
-            }
             code
             discountAllocations {
                 allocatedAmountSet {
@@ -84,6 +79,17 @@ export const GET_ORDERS = /* GraphQL */ `
                     amount
                 }
             }
+        }
+        taxLines {
+            priceSet {
+                shopMoney {
+                    amount
+                }
+            }
+            channelLiable
+            rate
+            ratePercentage
+            title
         }
         name
         sku
