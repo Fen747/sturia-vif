@@ -79,12 +79,12 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                 {
                     title: 'FAC - ADRESSE 1',
                     description: "L'adresse 1 du facturé",
-                    value: (row) => row.billingAddress?.address1 ?? '',
+                    value: (row) => row.billingAddress?.address1?.toUpperCase() ?? '',
                 },
                 {
                     title: 'FAC - ADRESSE 2',
                     description: "L'adresse 2 du facturé",
-                    value: (row) => row.billingAddress?.address2 ?? '',
+                    value: (row) => row.billingAddress?.address2?.toUpperCase() ?? '',
                 },
                 {
                     title: 'FAC - CODE POSTAL',
@@ -94,7 +94,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                 {
                     title: 'FAC - VILLE',
                     description: 'La ville du facturé',
-                    value: (row) => row.billingAddress?.city ?? '',
+                    value: (row) => row.billingAddress?.city?.toUpperCase() ?? '',
                 },
                 {
                     title: 'LIV - RAISON SOCIALE',
@@ -104,12 +104,12 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                 {
                     title: 'LIV - ADRESSE 1',
                     description: "L'adresse 1 du livré",
-                    value: (row) => row.shippingAddress?.address1 ?? '',
+                    value: (row) => row.shippingAddress?.address1?.toUpperCase() ?? '',
                 },
                 {
                     title: 'LIV - ADRESSE 2',
                     description: "L'adresse 2 du livré",
-                    value: (row) => row.shippingAddress?.address2 ?? '',
+                    value: (row) => row.shippingAddress?.address2?.toUpperCase() ?? '',
                 },
                 {
                     title: 'LIV - CODE POSTAL',
@@ -119,7 +119,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                 {
                     title: 'LIV - VILLE',
                     description: 'La ville du livré',
-                    value: (row) => row.shippingAddress?.city ?? '',
+                    value: (row) => row.shippingAddress?.city?.toUpperCase() ?? '',
                 },
             ],
             order
@@ -279,7 +279,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                     title: 'TEMOIN GRATUIT',
                     description:
                         'Témoin de Gratuité. Lettre O pour Oui gratuit. Lettre N pour Non payant (Obligatoire)',
-                    value: (row) => (row.netPrice === 0 ? 'O' : 'N'),
+                    value: (row) => (row.netPrice === 0 ? 'O|' : 'N|'),
                 },
             ],
             rows: lineRows,
