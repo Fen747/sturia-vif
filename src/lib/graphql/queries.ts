@@ -33,12 +33,7 @@ export const GET_ORDERS = /* GraphQL */ `
             key
             value
         }
-        phone
         email
-        customer {
-            phone
-            email
-        }
         billingAddress {
             name
             address1
@@ -47,6 +42,7 @@ export const GET_ORDERS = /* GraphQL */ `
             city
         }
         shippingAddress {
+            phone
             name
             address1
             address2
