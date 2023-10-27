@@ -1,4 +1,16 @@
 export const GET_ORDERS = /* GraphQL */ `
+    fragment TaxLine on TaxLine {
+        priceSet {
+            shopMoney {
+                amount
+            }
+        }
+        channelLiable
+        rate
+        ratePercentage
+        title
+    }
+
     fragment ProductVariants on ProductVariant {
         id
         displayName
@@ -41,8 +53,10 @@ export const GET_ORDERS = /* GraphQL */ `
             zip
             city
         }
-
         shippingLine {
+            taxLines {
+                ...TaxLine
+            }
             originalPriceSet {
                 shopMoney {
                     amount
@@ -81,15 +95,7 @@ export const GET_ORDERS = /* GraphQL */ `
             }
         }
         taxLines {
-            priceSet {
-                shopMoney {
-                    amount
-                }
-            }
-            channelLiable
-            rate
-            ratePercentage
-            title
+            ...TaxLine
         }
         name
         sku

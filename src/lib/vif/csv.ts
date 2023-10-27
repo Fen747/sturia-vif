@@ -149,6 +149,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
         })
 
         if (line.replacementLines && line.replacementLines.size > 0) {
+            let linePriceSum = 0
             Array.from(line.replacementLines.values()).forEach((replacementLine) => {
                 let lineNetPrice = Math.round(Number(replacementLine.price) * 1000)
 
@@ -164,8 +165,14 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                 lineNetPrice -= appliedDiscount
                 netDiscount -= appliedDiscount
 
-                // Remove to the total line net price the subline netprice
-                netPrice -= lineNetPrice
+                line.taxLines.forEach((taxLine) => {
+                    const taxRate = 1 + Number(taxLine.rate)
+
+                    // Reduce precision because shopify applies the tax rate with 2 decimal places
+                    lineNetPrice = Math.round(lineNetPrice / 10 / taxRate) * 10
+                })
+
+                linePriceSum += lineNetPrice
 
                 acc.push({
                     netPrice: lineNetPrice / quantity,
@@ -176,7 +183,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                 })
             })
 
-            if (netPrice > 0) {
+            if (netPrice !== linePriceSum) {
                 throw new Error(
                     `Critical fiscal error: Line ${line.id} has a line price that does not match the sum of the replacement lines`
                 )
@@ -209,6 +216,12 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
 
         order.shippingLine.discountAllocations.forEach((allocation) => {
             fees -= Math.round(Number(allocation.allocatedAmountSet.shopMoney.amount) * 1000)
+        })
+
+        order.shippingLine.taxLines.forEach((taxLine) => {
+            const taxAmount = Number(taxLine.priceSet.shopMoney.amount) * 1000
+
+            fees -= taxAmount
         })
 
         if (fees > 0) {
@@ -257,7 +270,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                 {
                     title: 'QTE COMMANDEE',
                     description: 'Quantités commandées multipliées par 1000',
-                    value: (row) => (row.quantity * 1000).toString(),
+                    value: (row) => (row.quantity * 1000).toFixed(0),
                 },
                 {
                     title: 'PRIX SAISI',
@@ -267,7 +280,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                 {
                     title: 'PRIX NET',
                     description: 'Le prix net HT multiplié par 1000',
-                    value: (row) => row.netPrice.toString(),
+                    value: (row) => row.netPrice.toFixed(0),
                 },
                 {
                     title: 'COMMENTAIRE ARTICLE/KIT',
