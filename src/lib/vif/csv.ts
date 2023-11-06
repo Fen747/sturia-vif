@@ -68,7 +68,8 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                 {
                     title: 'TEL;MAIL CONTACT LIVRE',
                     description: "Le téléphone du contact livré (15 positions maximum) l'email de contact",
-                    value: (row) => `${row.shippingAddress?.phone?.replace('+33', '0') ?? ''};${row.email ?? ''}`,
+                    value: (row) =>
+                        `${row.shippingAddress?.phone?.replace('+33', '0').trim() ?? ''};${row.email?.trim() ?? ''}`,
                 },
                 {
                     title: 'FAC - RAISON SOCIALE',
