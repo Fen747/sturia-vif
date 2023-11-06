@@ -54,7 +54,9 @@ export function generateRow<ColumnData = unknown>(
             value = column.value ?? ''
         }
 
-        return value.normalize('NFD').replace(/\p{Diacritic}/gu, '')
+        return String(value)
+            .normalize('NFD')
+            .replace(/\p{Diacritic}/gu, '')
     })
 }
 
