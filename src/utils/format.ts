@@ -9,3 +9,7 @@ export const formatDateTime = function (date: Date) {
         date.getMinutes()
     )}`
 }
+
+export function parseDateWithoutTime(date: string) {
+    return new Date(date.split('T')[0])
+}

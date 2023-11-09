@@ -1,6 +1,6 @@
 import { generateMatrix, generateRow } from '../csv.js'
 import { BulkOrder } from '../type.js'
-import { formatDate } from '../../utils/index.js'
+import { formatDate, parseDateWithoutTime } from '../../utils/index.js'
 
 export function getDeliveryDate(attributes: BulkOrder['customAttributes']): Date | null {
     const deliveryDateAttribute = attributes?.find((attribute) => attribute.key === 'deliveryDate')
@@ -9,7 +9,7 @@ export function getDeliveryDate(attributes: BulkOrder['customAttributes']): Date
         return null
     }
 
-    return new Date(deliveryDateAttribute.value)
+    return parseDateWithoutTime(deliveryDateAttribute.value)
 }
 
 interface LineRow {
