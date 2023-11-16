@@ -137,41 +137,48 @@ export async function generateVifImportFile() {
     )
     stream.on('error', console.error)
 
+    const errors = []
+
     const orderItterator = parseOrders()
     for await (const order of orderItterator) {
-        const matrix = generateOrderVifCsvMatrix(order)
-        const str = stringifyCsvMatrix(matrix, {
-            columnSeparator: '|',
-        })
+        try {
+            const matrix = generateOrderVifCsvMatrix(order)
+            const str = stringifyCsvMatrix(matrix, {
+                columnSeparator: '|',
+            })
 
-        const inventory = new Map<string, number>()
-        for (const [, lineItem] of order.lineItems) {
-            const lines = lineItem.replacementLines ?? lineItem.additionalLines
-            if (lines) {
-                for (const [, line] of lines) {
-                    if (line.inventoryItem.tracked) {
-                        const actualQuantity = inventory.get(line.inventoryItem.id) ?? 0
-                        inventory.set(line.inventoryItem.id, actualQuantity + lineItem.quantity)
+            const inventory = new Map<string, number>()
+            for (const [, lineItem] of order.lineItems) {
+                const lines = lineItem.replacementLines ?? lineItem.additionalLines
+                if (lines) {
+                    for (const [, line] of lines) {
+                        if (line.inventoryItem.tracked) {
+                            const actualQuantity = inventory.get(line.inventoryItem.id) ?? 0
+                            inventory.set(line.inventoryItem.id, actualQuantity + lineItem.quantity)
+                        }
                     }
                 }
             }
-        }
-        orders.set(order.id, { inventory: inventory.size > 0 ? inventory : undefined })
 
-        await new Promise<void>((resolve, reject) =>
-            stream.write(str, (err) => {
-                if (err instanceof Error) {
-                    reject(err)
-                } else {
-                    resolve()
-                }
-            })
-        )
+            await new Promise<void>((resolve, reject) =>
+                stream.write(str, (err) => {
+                    if (err instanceof Error) {
+                        reject(err)
+                    } else {
+                        resolve()
+                    }
+                })
+            )
+
+            orders.set(order.id, { inventory: inventory.size > 0 ? inventory : undefined })
+        } catch (error) {
+            errors.push({ error, order })
+        }
     }
 
     stream.end()
 
-    return orders
+    return { orders, errors }
 }
 
 export async function updateStock(
