@@ -1,15 +1,15 @@
 import { generateMatrix, generateRow } from '../csv.js'
 import { BulkOrder } from '../type.js'
-import { formatDate, parseDateWithoutTime } from '../../utils/index.js'
+import { formatDate } from '../../utils/index.js'
 
-export function getDeliveryDate(attributes: BulkOrder['customAttributes']): Date | null {
+export function getDeliveryDate(attributes: BulkOrder['customAttributes']): string | null {
     const deliveryDateAttribute = attributes?.find((attribute) => attribute.key === 'deliveryDate')
 
     if (!deliveryDateAttribute || !deliveryDateAttribute.value || typeof deliveryDateAttribute.value !== 'string') {
         return null
     }
 
-    return parseDateWithoutTime(deliveryDateAttribute.value)
+    return deliveryDateAttribute.value
 }
 
 interface LineRow {
@@ -62,7 +62,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                     value: () => {
                         const deliveryDate = getDeliveryDate(order.customAttributes)
 
-                        return deliveryDate ? formatDate(deliveryDate) : ''
+                        return deliveryDate ?? ''
                     },
                 },
                 {
