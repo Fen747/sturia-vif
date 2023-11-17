@@ -132,9 +132,8 @@ export async function generateVifImportFile() {
     const orders = new Map<string, { inventory?: Map<string, number> }>()
 
     await client.mkdir(DEST_PATH, true)
-    const stream = client.createWriteStream(
-        join(DEST_PATH, `Export des commandes du ${formatDateTime(new Date())}.csv`)
-    )
+    const filePath = join(DEST_PATH, `Export des commandes du ${formatDateTime(new Date())}.csv`)
+    const stream = client.createWriteStream(filePath)
     stream.on('error', console.error)
 
     const errors = []
@@ -177,6 +176,10 @@ export async function generateVifImportFile() {
     }
 
     stream.end()
+
+    if (orders.size === 0) {
+        client.delete(filePath)
+    }
 
     return { orders, errors }
 }
