@@ -20,8 +20,9 @@ import { client } from '../client.js'
 
 import { generateOrderVifCsvMatrix } from './csv.js'
 import { GET_ORDERS } from '../graphql/queries.js'
-import { DEST_PATH, ORDER_PATH, TAG, UPDATE_PATH } from '../constants/constants.js'
+import { DEST_PATH, ERROR_TAG, ORDER_PATH, TAG, UPDATE_PATH } from '../constants/constants.js'
 import { UPDATE_ORDER, UPDATE_STOCK } from '../graphql/mutations.js'
+import { createWriteStream, WriteStream } from 'fs'
 
 export function loaderVifOrder() {
     return runBulkQuery(client, GET_ORDERS, ORDER_PATH)
@@ -114,32 +115,51 @@ export async function* parseOrders() {
     yield* flushCurrentOrder()
 }
 
+export interface OrderResult {
+    inventory?: Map<string, number>
+    error?: unknown
+}
+
+export type ExportResult = Map<string, OrderResult>
+
 /**
  *
  * @returns The path of the import file
  */
-export async function generateVifImportFile() {
-    const client = new Client()
-
-    await client.connect({
-        host: process.env.FTP_HOST,
-        username: process.env.FTP_USER,
-        password: process.env.FTP_PASSWORD,
-        port: process.env.FTP_PORT ? Number(process.env.FTP_PORT) : undefined,
-    })
-
+export async function generateVifImportFile(
+    dry: boolean
+): Promise<{ orders: ExportResult; errors: Map<string, unknown>; errorCount: number; successCount: number }> {
     // Keep track of all order ids to update them in batch later
-    const orders = new Map<string, { inventory?: Map<string, number> }>()
+    const orders = new Map<string, OrderResult>()
+    const errors = new Map<string, unknown>()
+    let errorCount = 0
+    let successCount = 0
 
-    await client.mkdir(DEST_PATH, true)
-    const filePath = join(DEST_PATH, `Export des commandes du ${formatDateTime(new Date())}.csv`)
-    const stream = client.createWriteStream(filePath)
+    const filePath = dry
+        ? join(process.cwd(), 'tmp', `${Date.now()}.csv`)
+        : join(DEST_PATH, `Export des commandes du ${formatDateTime(new Date())}.csv`)
+    let client: Client | null = null
+    let stream: WriteStream | import('ssh2').WriteStream
+
+    if (dry) {
+        stream = createWriteStream(filePath)
+    } else {
+        client = new Client()
+
+        await client.connect({
+            host: process.env.FTP_HOST,
+            username: process.env.FTP_USER,
+            password: process.env.FTP_PASSWORD,
+            port: process.env.FTP_PORT ? Number(process.env.FTP_PORT) : undefined,
+        })
+        await client.mkdir(DEST_PATH, true)
+
+        stream = client.createWriteStream(filePath)
+    }
     stream.on('error', console.error)
 
-    const errors = []
-
-    const orderItterator = parseOrders()
-    for await (const order of orderItterator) {
+    const orderIterator = parseOrders()
+    for await (const order of orderIterator) {
         try {
             const matrix = generateOrderVifCsvMatrix(order)
             const str = stringifyCsvMatrix(matrix, {
@@ -170,28 +190,41 @@ export async function generateVifImportFile() {
             )
 
             orders.set(order.id, { inventory: inventory.size > 0 ? inventory : undefined })
+            successCount = successCount + 1
         } catch (error) {
-            errors.push({ error, order })
+            orders.set(order.id, { error })
+            errors.set(order.id, error)
+            errorCount = errorCount + 1
         }
     }
 
     stream.end()
 
-    if (orders.size === 0) {
-        client.delete(filePath)
+    console.log({ successCount, errorCount, dry })
+
+    console.log(filePath)
+
+    if (successCount === 0) {
+        if (dry) {
+            await unlinkIfExist(filePath)
+        } else {
+            if (client) {
+                await client.delete(filePath)
+            } else {
+                console.warn('Tried to delete file after export because it is empty but the client is not initialized')
+            }
+        }
     }
 
-    return { orders, errors }
+    return {
+        orders,
+        errors,
+        successCount,
+        errorCount,
+    }
 }
 
-export async function updateStock(
-    orders: Map<
-        string,
-        {
-            inventory?: Map<string, number> | undefined
-        }
-    >
-) {
+export async function updateStock(orders: ExportResult) {
     const variables: InventoryAdjustQuantitiesMutationVariables[] = []
 
     for (const [orderId, { inventory }] of orders) {
@@ -228,15 +261,19 @@ export async function updateStock(
     )
 }
 
-// TODO: Add "VIF" label to all the orders
-export async function updateExportedOrders(orderIds: string[]) {
-    const bulkVariables: UpdateUnexportedOrderMutationVariables[] = orderIds.map((id) => {
-        return {
+export function getTagsToUpdate(orders: ExportResult) {
+    const bulkVariables: UpdateUnexportedOrderMutationVariables[] = []
+    for (const [id, { error }] of orders) {
+        bulkVariables.push({
             id,
-            tags: [TAG],
-        }
-    })
+            tags: error ? [ERROR_TAG] : [TAG],
+        })
+    }
 
+    return bulkVariables
+}
+
+export async function updateExportedOrders(bulkVariables: UpdateUnexportedOrderMutationVariables[]) {
     return await batchMutation<UpdateUnexportedOrderMutation, UpdateUnexportedOrderMutationVariables>(
         client,
         UPDATE_ORDER,

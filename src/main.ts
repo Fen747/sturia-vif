@@ -1,6 +1,13 @@
 import { type HttpFunction } from '@google-cloud/functions-framework'
 
-import { generateVifImportFile, loaderVifOrder, updateExportedOrders, cleanup } from './lib/vif/index.js'
+import {
+    generateVifImportFile,
+    loaderVifOrder,
+    updateExportedOrders,
+    cleanup,
+    getTagsToUpdate,
+} from './lib/vif/index.js'
+import { inspect } from 'node:util'
 
 export const vifExport: HttpFunction = async function vifExport(req, res) {
     if (req.method !== 'POST') {
@@ -10,6 +17,8 @@ export const vifExport: HttpFunction = async function vifExport(req, res) {
     if (req.path !== '/') {
         return res.status(404).send()
     }
+
+    const dry = req.header('X-Dry') === 'true'
 
     try {
         console.log('Loading orders...')
@@ -22,34 +31,40 @@ export const vifExport: HttpFunction = async function vifExport(req, res) {
         }
 
         console.log(`Loaded ${rootObjectCount} orders. Generating CSV export...`)
-        const { orders, errors } = await generateVifImportFile()
+        const { orders, errors, errorCount, successCount } = await generateVifImportFile(dry)
         console.log(`Exported ${rootObjectCount} orders.`)
 
-        /*
-        We could the following things to commit the inventory to an order:
+        const tagsToUpdate = getTagsToUpdate(orders)
+        console.dir({ tagsToUpdate }, { depth: null })
+        if (!dry) {
+            /*
+            We could the following things to commit the inventory to an order:
             - Edit the order to update the real lines sent to vif in shopify with: https://shopify.dev/docs/apps/fulfillment/order-management-apps/order-editing
               But it will need a lot of care in order to take in account the rate limits.
             - Create a webhook to update the order lines with the additional / replacement lines when the order is created/updated.
               Then no need to handle additional lines in the CSV genration. But it will be limitted in the number of order lines an order can have.
             - Move the stock in a reserved state (the current commented solution below). The stock will not be linked to an order. So if the order changes or is aborted, the stock will not be updated back
         */
-        // console.log('Updating stocks...')
-        // await updateStock(orders)
+            // console.log('Updating stocks...')
+            // await updateStock(orders)
 
-        console.log('Applying tag to exported orders...')
-        await updateExportedOrders(Array.from(orders.keys()))
-
-        if (errors.length) {
-            errors.forEach((error) => {
-                console.error('Error on order')
-                console.error(error.order)
-                console.error(error.error)
-            })
-
-            throw new Error('An error occured on the previous orders')
+            console.log('Applying tag to exported orders...')
+            await updateExportedOrders(tagsToUpdate)
         }
 
-        return res.status(200).json({ success: true, count: rootObjectCount })
+        for (const error of errors.values()) {
+            console.error(
+                inspect(error, {
+                    showHidden: false,
+                    depth: null,
+                    colors: true,
+                })
+            )
+        }
+
+        if (!res.headersSent) {
+            res.status(200).json({ processed: Number(rootObjectCount), success: successCount, error: errorCount })
+        }
     } finally {
         console.log('Cleaning up files...')
         await cleanup()

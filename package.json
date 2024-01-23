@@ -14,7 +14,7 @@
         "build": "yarn clean; tsc",
         "lint": "eslint \"src/**/*.{ts,tsx}\"",
         "test": "mocha  -r ts-node/register  \"test/**/*.test.ts\"",
-        "dev": "nodemon -L --watch src -e ts --exec \"yarn start -s\"",
+        "dev": "OUTPUT=fs nodemon -L --watch src -e ts --exec \"yarn start -s\"",
         "start": "yaml2json .env.yaml >.env.json && env-cmd -r ./.env.json functions-framework --target=vifExport",
         "prestart": "yarn build",
         "gcp-build": "yarn build",

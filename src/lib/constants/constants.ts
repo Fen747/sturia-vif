@@ -1,4 +1,6 @@
 export const TAG = 'VIF'
+export const ERROR_TAG = 'Erreur VIF'
+
 export const ORDER_PATH = '/tmp/orders.jsonl'
 export const UPDATE_PATH = '/tmp/result.jsonl'
 

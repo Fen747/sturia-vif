@@ -1,6 +1,8 @@
 import { generateMatrix, generateRow } from '../csv.js'
 import { BulkOrder } from '../type.js'
 import { formatDate } from '../../utils/index.js'
+import { TaxError } from '../errors/errors.js'
+import { getDiscount, getGrossPrice, getPrice, getProductPrice, getTaxes } from './compute.js'
 
 export function getDeliveryDate(attributes: BulkOrder['customAttributes']): string | null {
     const deliveryDateAttribute = attributes?.find((attribute) => attribute.key === 'deliveryDate')
@@ -15,7 +17,7 @@ export function getDeliveryDate(attributes: BulkOrder['customAttributes']): stri
 interface LineRow {
     sku?: string
     quantity: number
-    netPrice: number
+    price: number
     comment?: string
 }
 
@@ -127,84 +129,71 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
     )
 
     const lineRows = Array.from(order.lineItems.values()).reduce<LineRow[]>((acc, line) => {
-        let netDiscount = 0
         const quantity = Number(line.quantity)
 
-        if (!Number.isNaN(line.totalDiscountSet.shopMoney.amount)) {
-            netDiscount += Math.round(Number(line.totalDiscountSet.shopMoney.amount) * 1000)
-        }
+        const discount = getDiscount(line)
+        const taxes = getTaxes(line)
+        const netPrice = getPrice(line)
 
-        line.discountAllocations.forEach(({ allocatedAmountSet }) => {
-            if (!Number.isNaN(allocatedAmountSet.shopMoney.amount)) {
-                netDiscount += Math.round(Number(allocatedAmountSet.shopMoney.amount) * 1000)
-            }
-        })
+        const grossPrice = netPrice - taxes
 
-        let netPrice = Math.round(Number(line.originalTotalSet.shopMoney.amount) * 1000)
-
-        line.taxLines.forEach((taxLine) => {
-            const taxAmount = Number(taxLine.priceSet.shopMoney.amount) * 1000
-
-            netPrice -= taxAmount
-        })
+        const price = grossPrice - discount
 
         if (line.replacementLines && line.replacementLines.size > 0) {
             let linePriceSum = 0
-            Array.from(line.replacementLines.values()).forEach((replacementLine) => {
-                let lineNetPrice = Math.round(Number(replacementLine.price) * 1000)
+            let remainingDiscountToApply = Number(discount)
+
+            for (const replacementLine of line.replacementLines.values()) {
+                const lineGrossPrice = getProductPrice(replacementLine)
 
                 // If a discount is still available. Remove all you can from the current price.
-                let appliedDiscount = 0
-                if (netDiscount > 0) {
-                    if (netDiscount > lineNetPrice) {
-                        appliedDiscount = lineNetPrice
+                let lineDiscount: number = 0
+                if (remainingDiscountToApply > 0) {
+                    if (discount > lineGrossPrice) {
+                        lineDiscount = lineGrossPrice
                     } else {
-                        appliedDiscount = netDiscount
+                        lineDiscount = remainingDiscountToApply
                     }
+
+                    remainingDiscountToApply -= lineDiscount
                 }
-                lineNetPrice -= appliedDiscount
-                netDiscount -= appliedDiscount
 
-                line.taxLines.forEach((taxLine) => {
-                    const taxRate = 1 + Number(taxLine.rate)
+                const linePrice = getGrossPrice(line, lineGrossPrice - lineDiscount)
 
-                    // Reduce precision because shopify applies the tax rate with 2 decimal places
-                    lineNetPrice = Math.round(lineNetPrice / 10 / taxRate) * 10
-                })
-
-                linePriceSum += lineNetPrice
+                linePriceSum += linePrice
 
                 acc.push({
-                    netPrice: lineNetPrice / quantity,
+                    price: linePrice / quantity,
                     quantity,
-                    comment:
-                        replacementLine.displayName + (appliedDiscount > 0 ? ` (${appliedDiscount} discount)` : ''),
+                    comment: replacementLine.displayName + (lineDiscount > 0 ? ` (${lineDiscount} discount)` : ''),
                     sku: replacementLine.sku ?? '',
                 })
-            })
+            }
 
-            if (netPrice !== linePriceSum) {
-                throw new Error(
-                    `Critical fiscal error: Line ${line.id} has a line price that does not match the sum of the replacement lines`
+            if (price !== linePriceSum) {
+                throw new TaxError(
+                    `Line ${line.id} has a line price that does not match the sum of the replacement lines`,
+                    order,
+                    line
                 )
             }
         } else {
             acc.push({
-                netPrice: (netPrice - netDiscount) / quantity,
+                price: price / quantity,
                 quantity,
                 sku: line.sku ?? '',
-                comment: line.name + (netDiscount > 0 ? ` (${netDiscount} discount)` : ''),
+                comment: line.name + (discount > 0 ? ` (${discount} discount)` : ''),
             })
 
             if (line.additionalLines && line.additionalLines.size > 0) {
-                Array.from(line.additionalLines.values()).forEach((additionalLine) => {
+                for (const additionalLine of line.additionalLines.values()) {
                     acc.push({
-                        netPrice: 0,
+                        price: 0,
                         quantity: line.quantity,
                         comment: additionalLine.displayName,
                         sku: additionalLine.sku ?? '',
                     })
-                })
+                }
             }
         }
 
@@ -226,7 +215,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
 
         if (fees > 0) {
             lineRows.push({
-                netPrice: fees,
+                price: fees,
                 quantity: 1,
                 comment: '',
                 sku: 'FDPSTURIA',
@@ -280,7 +269,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                 {
                     title: 'PRIX NET',
                     description: 'Le prix net HT multiplié par 1000',
-                    value: (row) => row.netPrice.toFixed(0),
+                    value: (row) => row.price.toFixed(0),
                 },
                 {
                     title: 'COMMENTAIRE ARTICLE/KIT',
@@ -292,7 +281,7 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
                     title: 'TEMOIN GRATUIT',
                     description:
                         'Témoin de Gratuité. Lettre O pour Oui gratuit. Lettre N pour Non payant (Obligatoire)',
-                    value: (row) => (row.netPrice === 0 ? 'O|' : 'N|'),
+                    value: (row) => (row.price === 0 ? 'O|' : 'N|'),
                 },
             ],
             rows: lineRows,
