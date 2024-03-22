@@ -7,7 +7,7 @@ import {
     cleanup,
     getTagsToUpdate,
 } from './lib/vif/index.js'
-import { inspect } from 'node:util'
+import { reportError } from './lib/slack.js'
 
 export const vifExport: HttpFunction = async function vifExport(req, res) {
     if (req.method !== 'POST') {
@@ -52,19 +52,22 @@ export const vifExport: HttpFunction = async function vifExport(req, res) {
             await updateExportedOrders(tagsToUpdate)
         }
 
-        for (const error of errors.values()) {
-            console.error(
-                inspect(error, {
-                    showHidden: false,
-                    depth: null,
-                    colors: true,
-                })
-            )
+        if (errors.size > 0) {
+            const report = async () => {
+                for (const error of errors.values()) {
+                    await reportError(error)
+                }
+            }
+
+            report().catch(console.error)
         }
 
         if (!res.headersSent) {
             res.status(200).json({ processed: Number(rootObjectCount), success: successCount, error: errorCount })
         }
+    } catch (e) {
+        await reportError(e)
+        throw e
     } finally {
         console.log('Cleaning up files...')
         await cleanup()
