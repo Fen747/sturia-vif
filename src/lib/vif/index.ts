@@ -22,7 +22,7 @@ import { generateOrderVifCsvMatrix } from './csv.js'
 import { GET_ORDERS } from '../graphql/queries.js'
 import { DEST_PATH, ERROR_TAG, ORDER_PATH, TAG, UPDATE_PATH } from '../constants/constants.js'
 import { UPDATE_ORDER, UPDATE_STOCK } from '../graphql/mutations.js'
-import { createWriteStream, WriteStream } from 'fs'
+import { createWriteStream } from 'fs'
 
 export function loaderVifOrder() {
     return runBulkQuery(client, GET_ORDERS, ORDER_PATH)
@@ -135,28 +135,8 @@ export async function generateVifImportFile(
     let errorCount = 0
     let successCount = 0
 
-    const filePath = dry
-        ? join(process.cwd(), 'tmp', `${Date.now()}.csv`)
-        : join(DEST_PATH, `Export des commandes du ${formatDateTime(new Date())}.csv`)
-    let client: Client | null = null
-    let stream: WriteStream | import('ssh2').WriteStream
-
-    if (dry) {
-        stream = createWriteStream(filePath)
-    } else {
-        client = new Client()
-
-        await client.connect({
-            host: process.env.FTP_HOST,
-            username: process.env.FTP_USER,
-            password: process.env.FTP_PASSWORD,
-            port: process.env.FTP_PORT ? Number(process.env.FTP_PORT) : undefined,
-        })
-        await client.mkdir(DEST_PATH, true)
-
-        stream = client.createWriteStream(filePath)
-    }
-    stream.on('error', console.error)
+    const filePath = join(process.cwd(), 'tmp', `${Date.now()}.csv`)
+    const stream = createWriteStream(filePath)
 
     const orderIterator = parseOrders()
     for await (const order of orderIterator) {
@@ -200,20 +180,24 @@ export async function generateVifImportFile(
 
     stream.end()
 
-    console.log({ successCount, errorCount, dry })
+    try {
+        if (!dry) {
+            if (successCount > 0) {
+                const client = new Client()
 
-    console.log(filePath)
+                await client.connect({
+                    host: process.env.FTP_HOST,
+                    username: process.env.FTP_USER,
+                    password: process.env.FTP_PASSWORD,
+                    port: process.env.FTP_PORT ? Number(process.env.FTP_PORT) : undefined,
+                })
+                await client.mkdir(DEST_PATH, true)
 
-    if (successCount === 0) {
-        if (dry) {
-            await unlinkIfExist(filePath)
-        } else {
-            if (client) {
-                await client.delete(filePath)
-            } else {
-                console.warn('Tried to delete file after export because it is empty but the client is not initialized')
+                await client.put(filePath, join(DEST_PATH, `Export des commandes du ${formatDateTime(new Date())}.csv`))
             }
         }
+    } finally {
+        await unlinkIfExist(filePath)
     }
 
     return {
