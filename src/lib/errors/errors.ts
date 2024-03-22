@@ -10,11 +10,20 @@ export class TaxError extends Error {
     name = 'TaxError'
     order: BulkOrder
     line: BulkOrderLineItem
-    constructor(message = 'Unknown error', order: BulkOrder, line: BulkOrderLineItem, options?: ErrorOptions) {
+    metadata?: any
+
+    constructor(
+        message = 'Unknown error',
+        order: BulkOrder,
+        line: BulkOrderLineItem,
+        metadata?: any,
+        options?: ErrorOptions
+    ) {
         super(message, options)
 
         this.order = order
         this.line = line
+        this.metadata = metadata
     }
 
     toString() {

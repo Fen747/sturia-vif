@@ -14,7 +14,7 @@ export function getDeliveryDate(attributes: BulkOrder['customAttributes']): stri
     return deliveryDateAttribute.value
 }
 
-interface LineRow {
+export interface LineRow {
     sku?: string
     quantity: number
     price: number
@@ -143,6 +143,8 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
             let linePriceSum = 0
             let remainingDiscountToApply = Number(discount)
 
+            const replacementLinesMetaData = new Map<string, any>()
+
             for (const replacementLine of line.replacementLines.values()) {
                 const lineGrossPrice = getProductPrice(replacementLine)
 
@@ -162,6 +164,14 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
 
                 linePriceSum += linePrice
 
+                replacementLinesMetaData.set(replacementLine.id, {
+                    price: linePrice / quantity,
+                    quantity,
+                    linePrice,
+                    lineGrossPrice,
+                    lineDiscount,
+                })
+
                 acc.push({
                     price: linePrice / quantity,
                     quantity,
@@ -171,11 +181,35 @@ export function generateOrderVifCsvMatrix(order: BulkOrder): string[][] {
             }
 
             if (price !== linePriceSum) {
-                throw new TaxError(
-                    `Line ${line.id} has a line price that does not match the sum of the replacement lines`,
-                    order,
-                    line
-                )
+                const netDiff = price - linePriceSum
+
+                if (netDiff % line.replacementLines.size > 0) {
+                    const lastPrice = acc.at(-1)
+                    if (lastPrice) {
+                        lastPrice.price += netDiff
+                    }
+                } else {
+                    throw new TaxError(
+                        `Line ${line.id} has a line price that does not match the sum of the replacement lines`,
+                        order,
+                        line,
+                        {
+                            calculated: {
+                                price: linePriceSum,
+                                remainingDiscountToApply,
+                            },
+                            replacementLines: replacementLinesMetaData,
+                            original: {
+                                discount,
+                                taxes,
+                                netPrice,
+                                grossPrice,
+                                price,
+                            },
+                            netDiff: Math.abs(netDiff),
+                        }
+                    )
+                }
             }
         } else {
             acc.push({

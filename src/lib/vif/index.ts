@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises'
 import { PathLike, createReadStream } from 'node:fs'
 import { unlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import Client from 'ssh2-sftp-client'
 import { batchMutation, runBulkQuery } from '@iwci/shopify-tools'
@@ -135,7 +135,7 @@ export async function generateVifImportFile(
     let errorCount = 0
     let successCount = 0
 
-    const filePath = join(process.cwd(), 'tmp', `${Date.now()}.csv`)
+    const filePath = resolve('/tmp', `${Date.now()}.csv`)
     const stream = createWriteStream(filePath)
 
     const orderIterator = parseOrders()
